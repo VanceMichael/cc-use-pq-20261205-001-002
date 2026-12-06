@@ -12,6 +12,7 @@ function contacts(roll:Roll,piece:Piece) {
 }
 
 function disposition(piece:Piece, at:number, state:string, expires:number) {
+  if (piece.replacedBy!==null) return 'released';
   if (piece.state==='held'&&(state!=='offered'||expires<=at)) return 'released';
   return piece.state;
 }
@@ -42,8 +43,14 @@ export function clothExposure(store:Ledger,order:Order,at:number) {
         from:piece.start,
         to:piece.end,
         total:pieceCost(piece),
+        replacedBy:piece.replacedBy,
+        stripeRepeat:piece.stripeRepeat,
+        stripePhase:piece.stripePhase,
+        pending:piece.replacedBy===null&&piece.state==='held'&&
+          (store.list('substitutions',quote.order).some(row=>row.state==='proposed'&&
+            row.id+':'+row.part===piece.id)),
         defectOverlap:contacts(roll,piece),
-        currentCanCut:state==='reserved'&&usablePiece(store,piece)
+        currentCanCut:piece.replacedBy===null&&state==='reserved'&&usablePiece(store,piece)
       };
     });
     return {
@@ -55,7 +62,11 @@ export function clothExposure(store:Ledger,order:Order,at:number) {
       items:booked.sort((a,b)=>a.from-b.from||a.to-b.to)
     };
   });
-  return {order:order.id,scope:order.location,activeQuote:order.quote,rolls:details};
+  const waiting=store.list('substitutions',order.id).filter(row=>row.state==='proposed');
+  return {order:order.id,scope:order.location,activeQuote:order.quote,rolls:details,
+    substitutions:waiting.map(row=>({id:row.id,garment:row.garment,part:row.part,
+      oldPiece:row.oldPiece,piece:row.id+':'+row.part,roll:row.roll,
+      from:row.start,to:row.end,state:row.state}))};
 }
 
 export function batchClothAssessment(store:Ledger,location:string,shade:string,at:number) {

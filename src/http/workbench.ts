@@ -13,6 +13,8 @@ import {collectMoney, refundMoney} from '../handoff/money.js';
 import {collectionView, openBalance, releaseOrder} from '../handoff/collection.js';
 import {enterIntervention, closeIntervention, interventionDesk} from '../workroom/interventions.js';
 import {batchClothAssessment, clothExposure} from '../stock/provenance.js';
+import {confirmSubstitution, proposeSubstitution, substitutionCandidates, substitutionView,
+  withdrawSubstitution} from '../stock/substitution.js';
 import {customerView, dueDesk, productionView, quoteView, turnover, workroomLoad} from '../handoff/reports.js';
 
 export function directory(raw:unknown): Map<string,Actor> {
@@ -80,6 +82,27 @@ export class Workbench {
       case 'quote-accept': {
         const r=acceptOffer(db,ctx,raw);
         return {subject:r.id,result:r,audit:{quote:r.quote,promisedAt:r.promisedAt}};
+      }
+      case 'substitute-candidates': {
+        const r=substitutionCandidates(db,ctx,raw);
+        return {subject:r.order,result:r,audit:{pieces:r.pieces.map(p=>p.piece)}};
+      }
+      case 'substitute-propose': {
+        const r=proposeSubstitution(db,ctx,raw);
+        return {subject:r.substitution.order,result:r,audit:{substitution:r.substitution.id,
+          part:r.substitution.part,garment:r.substitution.garment,oldPiece:r.substitution.oldPiece,
+          piece:r.piece.id,roll:r.substitution.roll,shade:r.substitution.newShade,
+          phase:r.substitution.stripePhase,partner:r.substitution.partner}};
+      }
+      case 'substitute-confirm': {
+        const r=confirmSubstitution(db,ctx,raw);
+        return {subject:r.substitution.order,result:r,audit:{substitution:r.substitution.id,
+          released:r.released,reserved:r.reserved,delta:r.quote.delta}};
+      }
+      case 'substitute-withdraw': {
+        const r=withdrawSubstitution(db,ctx,raw);
+        return {subject:r.substitution.order,result:r,audit:{substitution:r.substitution.id,
+          released:r.released,note:r.substitution.note}};
       }
       case 'order-cancel': {
         const r=cancelOrder(db,ctx,raw);
@@ -186,8 +209,11 @@ export class Workbench {
         role(actor,'manager','cutter','inspector','fitter','desk');
         return interventionDesk(this.ledger,order.id,now);
       case 'cloth':
-        role(actor,'manager','cutter','inspector','stock');
+        role(actor,'manager','cutter','inspector','stock','desk');
         return clothExposure(this.ledger,order,now);
+      case 'substitutions':
+        role(actor,'manager','cutter','inspector','stock','desk');
+        return substitutionView(this.ledger,order.id);
       case 'collection':
         role(actor,'manager','desk','cashier');
         return collectionView(this.ledger,order);

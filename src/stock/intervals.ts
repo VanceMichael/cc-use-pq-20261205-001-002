@@ -1,4 +1,4 @@
-import type {Context, Need, Piece, Roll} from '../model.js';
+import type {Context, Need, Piece, Roll, Stripe} from '../model.js';
 import type {Ledger} from '../ledger.js';
 import {atLocation, key, list, number, object, overlap, requireThat, role, text} from '../input.js';
 
@@ -38,9 +38,16 @@ function block(raw: unknown, length: number) {
   };
 }
 
+function stripe(raw: unknown, length: number): Stripe | null {
+  if (raw===undefined||raw===null) return null;
+  const d=object(raw,['repeat','origin']);
+  const repeat=number(d.repeat,'条纹重复长度毫米',1,5000);
+  return {repeat,origin:number(d.origin,'条纹起点毫米',0,length-repeat)};
+}
+
 export function registerRoll(store: Ledger, ctx: Context, raw: unknown) {
   role(ctx.actor,'stock','manager');
-  const d=object(raw,['id','location','clothClass','shade','unitPrice','length'],['blocks']);
+  const d=object(raw,['id','location','clothClass','shade','unitPrice','length'],['blocks','stripe']);
   const location=key(d.location,'门店');
   atLocation(ctx.actor,location);
   const length=number(d.length,'总长度毫米',150,200000);
@@ -52,18 +59,27 @@ export function registerRoll(store: Ledger, ctx: Context, raw: unknown) {
     unitPrice:number(d.unitPrice,'每米分',1,10000000),
     length,
     blocks:list(d.blocks??[],0,40,r=>block(r,length)),
+    stripe:stripe(d.stripe,length),
     checkedAt:ctx.at,
     state:'available'
   };
   return store.insert('rolls',roll,location);
 }
 
+// Distance of a range's pattern from the roll origin. Two rolls may only pair a
+// stripe boundary when their phases line up modulo the repeat.
+export function stripePhase(roll: Roll, start: number) {
+  return roll.stripe ? (((start-roll.stripe.origin)%roll.stripe.repeat)+roll.stripe.repeat)%roll.stripe.repeat : null;
+}
+
 export function livePieces(store: Ledger, roll: string, at: number, ignoreQuote?: string) {
   return store.list('pieces',roll).filter(piece=>{
-    if (piece.quote===ignoreQuote || piece.state==='released') return false;
+    if (piece.quote===ignoreQuote || piece.state==='released' || piece.replacedBy!==null) return false;
     if (piece.state!=='held') return true;
+    // A held replacement on an accepted order still claims its range until the
+    // substitution is withdrawn or confirmed.
     const quote=store.get('quotes',piece.quote);
-    return quote.state==='offered' && quote.expires>at;
+    return quote.state==='accepted' || (quote.state==='offered' && quote.expires>at);
   });
 }
 
@@ -157,7 +173,10 @@ export function allocate(store: Ledger, quote: string, quantity: number, needs: 
         end,
         unitPrice:bin.roll.unitPrice,
         state:'held',
-        cutAt:null
+        cutAt:null,
+        stripeRepeat:bin.roll.stripe?.repeat??null,
+        stripePhase:stripePhase(bin.roll,range.start),
+        replacedBy:null
       });
       if (place(index+1)) return true;
       picked.pop();
@@ -171,6 +190,7 @@ export function allocate(store: Ledger, quote: string, quantity: number, needs: 
 }
 
 export function usablePiece(store: Ledger, piece: Piece) {
+  requireThat(piece.replacedBy===null,'piece-retired','该裁片已被替代，不能再裁');
   const roll=store.get('rolls',piece.roll);
   return roll.state==='available' && !roll.blocks.some(x=>overlap(x.start,x.end,piece.start,piece.end));
 }
@@ -195,7 +215,8 @@ export function stockView(store: Ledger, location: string, at: number) {
       usable:usable.reduce((n,v)=>n+v.end-v.start,0),
       largest:Math.max(0,...usable.map(x=>x.end-x.start)),
       defects,
-      reservations:occupied.map(p=>({start:p.start,end:p.end,state:p.state,quote:p.quote}))
+      stripe:roll.stripe,
+      reservations:occupied.map(p=>({piece:p.id,start:p.start,end:p.end,state:p.state,quote:p.quote}))
     };
   });
 }

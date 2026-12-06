@@ -57,6 +57,11 @@ export interface Pattern {
   retired: boolean;
 }
 
+export interface Stripe {
+  repeat: number;
+  origin: number;
+}
+
 export interface Roll {
   id: string;
   location: string;
@@ -65,6 +70,7 @@ export interface Roll {
   unitPrice: number;
   length: number;
   blocks: Array<{start: number; end: number; reason: string}>;
+  stripe: Stripe | null;
   state: 'available' | 'hold' | 'retired';
   checkedAt: number;
 }
@@ -89,6 +95,9 @@ export interface Piece {
   unitPrice: number;
   state: 'held' | 'reserved' | 'cut' | 'released';
   cutAt: number | null;
+  stripeRepeat: number | null;
+  stripePhase: number | null;
+  replacedBy: string | null;
 }
 
 export interface Quote {
@@ -110,6 +119,18 @@ export interface Quote {
   state: 'offered' | 'accepted' | 'expired' | 'superseded';
   offeredAt: number;
   acceptedAt: number | null;
+  adjustments?: PriceAdjustment[];
+}
+
+export interface PriceAdjustment {
+  substitution: string;
+  oldPiece: string;
+  newPiece: string;
+  oldCost: number;
+  newCost: number;
+  delta: number;
+  at: number;
+  by: string;
 }
 
 export interface Order {
@@ -240,6 +261,40 @@ export interface Intervention {
   resolvedAt: number | null;
 }
 
+export interface Substitution {
+  id: string;
+  order: string;
+  garment: number;
+  part: string;
+  oldPiece: string;
+  roll: string;
+  start: number;
+  end: number;
+  unitPrice: number;
+  oldRoll: string;
+  oldStart: number;
+  oldEnd: number;
+  oldUnitPrice: number;
+  sameShade: boolean;
+  oldShade: string;
+  newShade: string;
+  partner: string | null;
+  stripeRepeat: number | null;
+  stripePhase: number | null;
+  match: string | null;
+  consent: string | null;
+  priceDelta: number | null;
+  reason: string | null;
+  state: 'proposed' | 'confirmed' | 'withdrawn';
+  proposedBy: string;
+  proposedAt: number;
+  confirmedBy: string | null;
+  confirmedAt: number | null;
+  withdrawnBy: string | null;
+  withdrawnAt: number | null;
+  note: string | null;
+}
+
 export interface Event {
   sequence: number;
   revision: number;
@@ -266,6 +321,7 @@ export interface Tables {
   transactions: Transaction;
   releases: Release;
   interventions: Intervention;
+  substitutions: Substitution;
 }
 
 export const axes: readonly Axis[] = ['chest', 'waist', 'length', 'arm'];

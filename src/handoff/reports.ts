@@ -1,6 +1,6 @@
 import type {Ledger} from '../ledger.js';
 import type {Order, Quote} from '../model.js';
-import {acceptedQuote, quotePieces} from '../orders/commitments.js';
+import {acceptedQuote, owedPieces, pendingSubstitution, quotePieces} from '../orders/commitments.js';
 import {balance} from './money.js';
 import {collectionView, readinessForRelease} from './collection.js';
 import {currentCheck, rounds} from '../workroom/fitting.js';
@@ -12,7 +12,7 @@ import {requireThat} from '../input.js';
 export function quoteView(store:Ledger, order:Order, at:number) {
   return store.list('quotes',order.id).sort((a,b)=>a.offeredAt-b.offeredAt||a.id.localeCompare(b.id)).map(quote=>{
     const pieces=quotePieces(store,quote);
-    const unavailable=pieces.filter(p=>p.state!=='cut'&&!usablePiece(store,p));
+    const unavailable=pieces.filter(p=>p.replacedBy===null&&p.state!=='cut'&&!usablePiece(store,p));
     return {
       id:quote.id,
       active:order.quote===quote.id,
@@ -39,7 +39,7 @@ export function quoteView(store:Ledger, order:Order, at:number) {
 }
 
 function garmentProgress(store:Ledger, order:Order, quote:Quote, garment:number) {
-  const pieces=quotePieces(store,quote).filter(p=>p.garment===garment);
+  const pieces=owedPieces(store,quote,garment);
   const tickets=workFor(store,order.id,garment);
   const fittings=rounds(store,order,garment);
   const check=currentCheck(store,order.id,garment);
@@ -49,7 +49,12 @@ function garmentProgress(store:Ledger, order:Order, quote:Quote, garment:number)
     garment,
     plannedPieces:pieces.length,
     cutPieces:cut,
-    canCut:cut===0 && pending(store,order.id,garment,'cut').length===0 && pieces.every(p=>p.state==='reserved'&&usablePiece(store,p)),
+    canCut:cut===0 && pending(store,order.id,garment,'cut').length===0 &&
+      pendingSubstitution(store,order.id,garment).length===0 &&
+      pieces.every(p=>p.state==='reserved'&&usablePiece(store,p)),
+    pieces:pieces.map(p=>({id:p.id,part:p.part,roll:p.roll,start:p.start,end:p.end,state:p.state,
+      stripeRepeat:p.stripeRepeat,stripePhase:p.stripePhase})),
+    waitingSubstitutions:pendingSubstitution(store,order.id,garment).map(row=>row.id),
     tickets:tickets.map(t=>({id:t.id,assigned:t.assigned,phase:t.phase,state:t.state,parts:t.changes,previous:t.previous})),
     fittings:fittings.map(f=>({id:f.id,slot:f.slot,result:f.outcome,round:f.round,at:f.at})),
     additionalFittings:Math.max(fittings.at(-1)?.outcome==='pass'?0:1,pattern.fittings-fittings.length),
@@ -163,6 +168,7 @@ export function workroomLoad(store:Ledger,location:string,at:number,through:numb
     .map(ticket=>{
       const dependency=ticket.previous?store.get('tickets',ticket.previous):null;
       const blocks=pending(store,order.id,ticket.garment,'work');
+      const swaps=pendingSubstitution(store,order.id,ticket.garment);
       const program=acceptedQuote(store,order);
       const waitSeconds=Math.max(0,at-ticket.issuedAt);
       const runningSeconds=ticket.startedAt===null?0:Math.max(0,at-ticket.startedAt);
@@ -177,8 +183,10 @@ export function workroomLoad(store:Ledger,location:string,at:number,through:numb
         waitSeconds,
         runningSeconds,
         predecessor:dependency?.state==='done'?null:dependency?.id??null,
-        blockers:blocks.map(b=>b.id),
-        actionable:ticket.state==='waiting'&&(!dependency||dependency.state==='done')&&blocks.length===0
+        blockers:[...blocks.map(b=>b.id),...swaps.map(s=>s.id)],
+        substitution:swaps.map(s=>({id:s.id,part:s.part,piece:s.oldPiece,roll:s.roll})),
+        actionable:ticket.state==='waiting'&&(!dependency||dependency.state==='done')&&
+          blocks.length===0&&swaps.length===0
       };
     }));
   tickets.sort((a,b)=>a.deadline-b.deadline||a.order.localeCompare(b.order)||a.id.localeCompare(b.id));
@@ -186,18 +194,21 @@ export function workroomLoad(store:Ledger,location:string,at:number,through:numb
     const quote=acceptedQuote(store,order);
     return Array.from({length:quote.quantity},(_,i)=>i+1).filter(garment=>
       !workFor(store,order.id,garment).length).map(garment=>{
-      const pieces=quotePieces(store,quote).filter(p=>p.garment===garment);
+      const pieces=owedPieces(store,quote,garment);
       const depositMissing=balance(store,order.id).net<quote.deposit;
       const available=pieces.filter(p=>p.state==='reserved'&&usablePiece(store,p));
       const interventions=pending(store,order.id,garment,'cut');
+      const substitutions=pendingSubstitution(store,order.id,garment);
       return {
         order:order.id,
         garment,
         deadline:quote.deadline,
         depositMissing,
         materials:pieces.length-available.length,
-        restrictions:interventions.map(row=>row.id),
-        ready:!depositMissing&&available.length===pieces.length&&interventions.length===0
+        restrictions:[...interventions.map(row=>row.id),...substitutions.map(row=>row.id)],
+        substitution:substitutions.map(row=>({id:row.id,part:row.part,piece:row.oldPiece})),
+        ready:!depositMissing&&available.length===pieces.length&&interventions.length===0&&
+          substitutions.length===0
       };
     });
   });

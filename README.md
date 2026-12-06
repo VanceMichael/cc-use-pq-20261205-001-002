@@ -18,7 +18,9 @@ npm run acceptance
 向 `POST /v1/commands` 发送 `{request,expected,action,body}`。从 `GET /health` 取当前修订作为 expected，使用同一人员和完全相同的请求重试可读回旧回执。修改请求后使用新编号。门店和岗位由服务端人员名录决定。
 
 - `room-add`、`shift-add` 建立试身间和班次。 `visit-book` 提交订单、用途、房间、承办人、起止和是否要求无障碍。改期同时给出当前预约 revision。`visit-arrive` 和 `visit-close` 办理真实到店、结束和未到。
-- `order-open` 受理顾客和交付方式。 `measure` 写独立量体版本，单位可为整数厘米或毫米。 `pattern-add` 配置版型系列、尺寸范围、面料部件和工费。 `roll-add` 登记布卷，可用 `roll-defect` 和 `roll-hold` 反映实物变化。
+- `order-open` 受理顾客和交付方式。 `measure` 写独立量体版本，单位可为整数厘米或毫米。 `pattern-add` 配置版型系列、尺寸范围、面料部件和工费。 `roll-add` 登记布卷，可用 `roll-defect` 和 `roll-hold` 反映实物变化。有重复条纹的卷用 `stripe` 登记重复长度与起点，落剪时把实际花位冻结到裁片。
+- `cut` 可带 `parts` 只记实际落剪的部位；衣身和一只袖可以先落剪，其余部位等替代生效后再补记到同一车缝工票，已切部分不重做。
+- `substitute-candidates` 按订单、衣件或部件列出尚未落剪且原段不能用的裁片和真实余段；`substitute-propose` 由库房针对具体裁片提出替代。同色批替代取本店同面料同色批的连续余段，并以已切部位确认花位；异色批须 `match: garment-approved`、记录顾客 `consent` 和与卷价一致的 `priceDelta`，否则不放行。`substitute-confirm` 同时释放原段并落定新段，`substitute-withdraw` 撤回待办替代。待办期间三处视图都报告同一阻塞，未涉及的衣件和部件仍可办理。
 - `quote-offer` 引用量体和版型，预留指定期限内的连续布段。确认用 `quote-accept`，此后旧尺寸和定价留存。已过期的留料不会阻挡新报价，`quote-expire` 可正式关闭旧候选。
 - `payment` 与 `refund` 记实际收付款，凭单代表现场已发生的账务。落剪用 `cut` 按衣件核对实物，随后使用 `ticket-start` 和 `ticket-done`。试穿结果可产生修整票。完成规定次数并通过后才能发收尾票，另岗质验可驳回特定部位。
 - `intervention-open` 登记损坏、尺寸争议或制作中断，限制受影响衣件的相应操作。获授权的另一人用 `intervention-close` 解除。
@@ -26,7 +28,7 @@ npm run acceptance
 
 ## 查询
 
-- `GET /v1/orders/<订单>/summary|quotes|production|cloth|interventions|collection|money|history`
+- `GET /v1/orders/<订单>/summary|quotes|production|cloth|substitutions|interventions|collection|money|history`
 - `GET /v1/orders/<订单>/slots?type=measure&from=<秒>&until=<秒>&length=<分钟>&accessible=0`
 - `GET /v1/stock/<门店>` 与 `GET /v1/cloth-lots/<门店>?shade=<色批>`
 - `GET /v1/measurements/<顾客>` 与 `GET /v1/patterns/<系列>`

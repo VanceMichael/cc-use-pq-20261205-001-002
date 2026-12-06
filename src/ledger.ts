@@ -124,6 +124,13 @@ export class Ledger {
     return row;
   }
 
+  remove<B extends Bucket>(bucket: B, id: string) {
+    const row = this.find(bucket,id);
+    requireThat(row,'unknown','找不到待移除对象：'+id,404);
+    this.database.prepare('DELETE FROM documents WHERE bucket=? AND id=?').run(bucket,id);
+    return row;
+  }
+
   snapshot<T>(query: () => T): T {
     this.database.exec('BEGIN');
     try {

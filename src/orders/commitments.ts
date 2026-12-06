@@ -18,6 +18,14 @@ export function acceptedQuote(store:Ledger, order: Order) {
   return quote;
 }
 
+// Every part plan the order still owes: held replacements awaiting a decision
+// count as a real block for the cutter, the desk and the stock desk alike.
+export function pendingSubstitution(store:Ledger, order:string, garment?:number, part?:string) {
+  return store.list('substitutions',order).filter(row=>row.state==='proposed' &&
+    (garment===undefined||row.garment===garment) &&
+    (part===undefined||row.part===part));
+}
+
 export function openOrder(store:Ledger, ctx:Context, raw:unknown) {
   role(ctx.actor,'desk','manager');
   const d=object(raw,['id','customer','location','channel']);
@@ -42,6 +50,13 @@ export function openOrder(store:Ledger, ctx:Context, raw:unknown) {
 
 export function quotePieces(store:Ledger, quote:Quote): Piece[] {
   return quote.pieces.map(id=>store.get('pieces',id));
+}
+
+// The pieces a garment still owes after substitutions are applied. Released
+// old ranges remain on record but no longer count toward cutting or inventory.
+export function owedPieces(store:Ledger, quote:Quote, garment?:number) {
+  return quotePieces(store,quote).filter(piece=>piece.replacedBy===null &&
+    (garment===undefined||piece.garment===garment));
 }
 
 export function offer(store:Ledger, ctx:Context, raw:unknown) {
@@ -105,6 +120,8 @@ export function acceptOffer(store:Ledger, ctx:Context, raw:unknown) {
   const quote=store.get('quotes',key(d.quote,'确认报价'));
   requireThat(order.state==='intake' && order.quote===quote.id && quote.order===order.id &&
     quote.state==='offered' && quote.expires>ctx.at,'quote-inactive','不能确认已失效或非当前报价');
+  requireThat(!pendingSubstitution(store,order.id).length,'substitution-pending',
+    '有未生效的替代，须先确认或撤回');
   const pieces=quotePieces(store,quote);
   requireThat(pieces.every(p=>p.state==='held'&&usablePiece(store,p)),'quote-stock','有留料已不能使用，须重新报价');
   for (const p of pieces) store.update('pieces',{...p,state:'reserved'});
